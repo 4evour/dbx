@@ -348,6 +348,7 @@ pub async fn execute_multi(
                 schema.as_deref(),
                 cancel_token,
                 dbx_core::query::QueryExecutionOptions {
+                    exact_text: false,
                     max_rows,
                     fetch_size,
                     page_size,
@@ -731,10 +732,32 @@ pub async fn begin_manual_transaction(
     database: String,
     schema: Option<String>,
     catalog: Option<String>,
+    workspace_client_session_id: Option<String>,
 ) -> Result<String, ManualTransactionCommandError> {
-    dbx_core::query::begin_manual_transaction(&state, &connection_id, &database, schema.as_deref(), catalog.as_deref())
-        .await
-        .map_err(manual_transaction_command_error)
+    match workspace_client_session_id.as_deref() {
+        Some(workspace) => {
+            dbx_core::query::begin_manual_transaction_for_workspace(
+                &state,
+                &connection_id,
+                &database,
+                schema.as_deref(),
+                catalog.as_deref(),
+                workspace,
+            )
+            .await
+        }
+        None => {
+            dbx_core::query::begin_manual_transaction(
+                &state,
+                &connection_id,
+                &database,
+                schema.as_deref(),
+                catalog.as_deref(),
+            )
+            .await
+        }
+    }
+    .map_err(manual_transaction_command_error)
 }
 
 #[tauri::command]
@@ -768,6 +791,7 @@ pub async fn execute_in_manual_transaction(
             &database,
             schema.as_deref(),
             dbx_core::query::ManualTransactionExecutionOptions {
+                exact_text: false,
                 defer_lobs: defer_lobs.unwrap_or(false),
                 bound_statements,
                 max_rows,
@@ -1260,8 +1284,14 @@ pub fn analyze_editable_query_editability(sql: String) -> Result<dbx_core::sql_e
 pub fn prepare_data_grid_save(
     options: dbx_core::data_grid_sql::DataGridSaveStatementOptions,
     driver_profile: Option<String>,
+    quote_identifiers: Option<bool>,
 ) -> Result<dbx_core::data_grid_sql::DataGridSavePreparation, String> {
-    Ok(dbx_core::data_grid_sql::prepare_data_grid_save_for_driver_profile(options, driver_profile.as_deref()))
+    // `生成 SQL 时为标识符添加引号`; absent means the historical always-quoted SQL.
+    Ok(dbx_core::data_grid_sql::prepare_data_grid_save_with_identifier_quotes(
+        options,
+        driver_profile.as_deref(),
+        quote_identifiers.unwrap_or(true),
+    ))
 }
 
 #[tauri::command]
